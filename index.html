@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <link rel="icon" type="image/png" href="logo.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PERLE // NEURAL SYNC</title>
+    <!-- Fonts: Inter for UI, Space Mono for Code/Data -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #030303;
+            --surface: #0a0a0a;
+            --text-main: #ffffff;
+            --text-muted: #888888;
+            --primary: #ffffff;
+            --accent-glow: rgba(255, 255, 255, 0.15);
+            --glass-border: rgba(255, 255, 255, 0.08);
+            --glass-bg: rgba(10, 10, 10, 0.6);
+            --pearl-gradient: linear-gradient(135deg, #e0e0e0 0%, #ffffff 50%, #a0a0a0 100%);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; outline: none; }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text-main);
+            font-family: 'Inter', sans-serif;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* --- BACKGROUND ENGINE (CANVAS) --- */
+        #neural-canvas {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: 0;
+            opacity: 0.6;
+        }
+
+        /* --- VIGNETTE & GRAIN --- */
+        .overlay-fx {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 1;
+            background: radial-gradient(circle at center, transparent 0%, #000000 120%);
+        }
+        
+        .noise {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: 2;
+            opacity: 0.03;
+            pointer-events: none;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='1'/%3E%3C/svg%3E");
+        }
+
+        /* --- INTRO SCREEN --- */
+        #intro-layer {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: 100;
+            background: var(--bg);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 1s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .brand-logo-intro {
+            width: 120px;
+            height: auto;
+            margin-bottom: 2rem;
+            filter: drop-shadow(0 0 20px rgba(255,255,255,0.3));
+            animation: breathe 4s infinite ease-in-out;
+        }
+
+        .intro-title {
+            font-family: 'Space Mono', monospace;
+            font-size: 0.9rem;
+            letter-spacing: 4px;
+            color: var(--text-muted);
+            margin-bottom: 3rem;
+            text-transform: uppercase;
+        }
+
+        .btn-init {
+            padding: 1rem 3rem;
+            background: var(--primary);
+            color: black;
+            font-weight: 700;
+            font-family: 'Space Mono', monospace;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            letter-spacing: 1px;
+            transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .btn-init:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 30px rgba(255,255,255,0.4);
+        }
+
+        /* --- MAIN INTERFACE --- */
+        .interface-container {
+            position: relative;
+            z-index: 10;
+            width: 90%;
+            max-width: 650px;
+            background: var(--glass-bg);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid var(--glass-border);
+            border-radius: 20px;
+            padding: 3rem;
+            display: flex;
+            flex-direction: column;
+            opacity: 0;
+            transform: translateY(30px);
+            transition: all 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+        }
+
+        .top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 3rem;
+            border-bottom: 1px solid var(--glass-border);
+            padding-bottom: 1.5rem;
+        }
+
+        .logo-header {
+            width: 40px;
+            opacity: 0.9;
+        }
+
+        .status-badge {
+            font-family: 'Space Mono', monospace;
+            font-size: 0.75rem;
+            background: rgba(255,255,255,0.05);
+            padding: 6px 12px;
+            border-radius: 30px;
+            color: var(--text-muted);
+            border: 1px solid var(--glass-border);
+        }
+
+        .progress-indicator {
+            height: 2px;
+            width: 100%;
+            background: rgba(255,255,255,0.1);
+            position: absolute;
+            top: 0; left: 0;
+        }
+        .progress-fill {
+            height: 100%;
+            background: var(--primary);
+            width: 0%;
+            transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+            box-shadow: 0 0 10px rgba(255,255,255,0.5);
+        }
+
+        /* --- QUESTIONS --- */
+        .q-wrapper h2 {
+            font-size: 1.5rem;
+            font-weight: 400;
+            line-height: 1.4;
+            margin-bottom: 2rem;
+            color: #eee;
+            min-height: 70px;
+        }
+
+        .options-list {
+            display: grid;
+            gap: 12px;
+        }
+
+        .option-card {
+            background: rgba(255,255,255,0.03);
+            border: 1px solid var(--glass-border);
+            padding: 1.2rem 1.5rem;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 0.95rem;
+            color: #ccc;
+        }
+
+        .option-card:hover {
+            background: rgba(255,255,255,0.08);
+            border-color: rgba(255,255,255,0.2);
+            color: white;
+            transform: translateX(5px);
+        }
+
+        .option-card.correct {
+            background: #ffffff;
+            color: #000;
+            font-weight: 600;
+            border-color: #fff;
+            box-shadow: 0 0 20px rgba(255,255,255,0.3);
+        }
+
+        .option-card.wrong {
+            background: rgba(255, 50, 50, 0.1);
+            border-color: rgba(255, 50, 50, 0.3);
+            color: #ff6b6b;
+            opacity: 0.6;
+        }
+
+        /* --- RESULTS --- */
+        .results-panel {
+            display: none;
+            text-align: center;
+            flex-direction: column;
+            align-items: center;
+            animation: fadeIn 0.8s ease;
+        }
+
+        .score-display {
+            font-family: 'Space Mono', monospace;
+            font-size: 5rem;
+            font-weight: 700;
+            background: var(--pearl-gradient);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin: 1rem 0;
+            letter-spacing: -3px;
+        }
+
+        .rank-display {
+            font-size: 1.2rem;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            margin-bottom: 3rem;
+            border-top: 1px solid var(--glass-border);
+            border-bottom: 1px solid var(--glass-border);
+            padding: 1rem 0;
+            width: 100%;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 15px;
+            width: 100%;
+            justify-content: center;
+        }
+
+        .cmd-btn {
+            flex: 1;
+            padding: 1rem;
+            background: transparent;
+            border: 1px solid rgba(255,255,255,0.2);
+            color: white;
+            font-family: 'Space Mono', monospace;
+            font-size: 0.8rem;
+            cursor: pointer;
+            border-radius: 8px;
+            transition: 0.3s;
+            max-width: 180px;
+        }
+
+        .cmd-btn:hover { background: rgba(255,255,255,0.1); border-color: white; }
+        .cmd-btn.primary { background: white; color: black; border-color: white; font-weight: 700; }
+        .cmd-btn.primary:hover { box-shadow: 0 0 30px rgba(255,255,255,0.4); }
+
+        @keyframes breathe {
+            0%, 100% { transform: scale(1); opacity: 0.8; }
+            50% { transform: scale(1.05); opacity: 1; }
+        }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+    </style>
+</head>
+<body>
+
+    <canvas id="neural-canvas"></canvas>
+    <div class="noise"></div>
+    <div class="overlay-fx"></div>
+
+    <!-- INTRO -->
+    <div id="intro-layer">
+        <!-- Replace src with your logic.png, or alt shows text -->
+        <img src="logo.png" alt="PERLE" class="brand-logo-intro" onerror="this.src='https://upload.wikimedia.org/wikipedia/commons/4/47/PNG_transparency_demonstration_1.png'; this.style.opacity='0'; document.getElementById('alt-logo').style.display='block'">
+        <h1 id="alt-logo" style="display:none; font-family:'Inter'; font-weight:800; font-size:3rem; margin-bottom:1rem; letter-spacing:-2px;">PERLE</h1>
+        
+        <div class="intro-title">Machine Learning / Protocol Initialization</div>
+        <button class="btn-init" onclick="startSystem()">BEGIN TRAINING</button>
+    </div>
+
+    <!-- MAIN UI -->
+    <div class="interface-container" id="ui-layer">
+        <div class="progress-indicator"><div class="progress-fill" id="p-bar"></div></div>
+        
+        <div class="top-bar">
+            <!-- Small logo in header -->
+            <img src="logo.png" class="logo-header" alt="P" onerror="this.style.display='none'"> 
+            <div class="status-badge" id="q-counter">NODE: 01 / 10</div>
+        </div>
+
+        <!-- QUIZ CONTENT -->
+        <div id="quiz-content">
+            <div class="q-wrapper">
+                <h2 id="q-text">Initializing AI Model...</h2>
+                <div class="options-list" id="opt-container"></div>
+            </div>
+        </div>
+
+        <!-- S RESULTS -->
+        <div class="results-panel" id="results-content">
+            <p style="color: #666; font-size: 0.8rem; font-family: 'Space Mono';">TRAINING COMPLETE</p>
+            <div class="score-display" id="score-val">100%</div>
+            <div class="rank-display" id="rank-text">UNRANKED</div>
+
+            <p style="margin-bottom: 2rem; color: #aaa; font-size: 0.9rem; line-height: 1.5;">
+                Your neural pathways are established.<br>Get ready for the next epoch.
+            </p>
+            
+            <div class="btn-group">
+                <button class="cmd-btn" onclick="openDocs()">Docs</button>
+                <button class="cmd-btn primary" onclick="shareResult()">Share Result</button>
+            </div>
+            <button onclick="restart()" style="background:none; border:none; color:#444; margin-top:20px; cursor:pointer; font-size:0.8rem;">Re-train Model</button>
+        </div>
+    </div>
+
+<script>
+    /* --- 1. NEURAL PARTICLE ENGINE (AI Visuals) --- */
+    const canvas = document.getElementById('neural-canvas');
+    const ctx = canvas.getContext('2d');
+    let width, height;
+    let particles = [];
+
+    function resize() {
+        width = canvas.width = window.innerWidth;
+        height = canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    class Particle {
+        constructor() {
+            this.x = Math.random() * width;
+            this.y = Math.random() * height;
+            this.vx = (Math.random() - 0.5) * 0.5;
+            this.vy = (Math.random() - 0.5) * 0.5;
+            this.size = Math.random() * 2 + 1;
+        }
+        update() {
+            this.x += this.vx;
+            this.y += this.vy;
+            if (this.x < 0 || this.x > width) this.vx *= -1;
+            if (this.y < 0 || this.y > height) this.vy *= -1;
+        }
+        draw() {
+            ctx.fillStyle = 'rgba(255,255,255,0.6)';
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    function initParticles() {
+        particles = [];
+        const count = Math.min(window.innerWidth / 10, 100); // Responsive count
+        for (let i = 0; i < count; i++) {
+            particles.push(new Particle());
+        }
+    }
+
+    function animate() {
+        ctx.clearRect(0, 0, width, height);
+        
+        particles.forEach((p, index) => {
+            p.update();
+            p.draw();
+            
+            // Connect particles (Neural Network effect)
+            for (let j = index + 1; j < particles.length; j++) {
+                const p2 = particles[j];
+                const dx = p.x - p2.x;
+                const dy = p.y - p2.y;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+                
+                if (dist < 150) {
+                    ctx.strokeStyle = `rgba(255,255,255,${0.1 - dist/1500})`;
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.stroke();
+                }
+            }
+        });
+        requestAnimationFrame(animate);
+    }
+    initParticles();
+    animate();
+
+
+    /* --- 2. PERLE DATA SET --- */
+    // Questions focused on AI, Infrastructure, and Perle's ecosystem
+    const perleData = [
+        {
+            q: "What is the core mission of Perle Labs in the context of specific computation?",
+            opts: ["To decentralize physical infrastructure (DePIN)", "To create a centralized AI", "To sell gaming hardware", "To mine Bitcoin only"],
+            a: 0 
+        },
+        {
+            q: "Perle acts as an aggregation layer for accessing what type of launches?",
+            opts: ["High-quality on-chain projects", "Only memecoins", "Stock market IPOs", "Government bonds"],
+            a: 0
+        },
+        {
+            q: "In the context of AI training, what resource is most critical that protocols like Perle leverage?",
+            opts: ["Compute Power (GPUs)", "Hard Drive Space", "Internet Bandwidth", "Mouse Clicks"],
+            a: 0
+        },
+        {
+            q: "How does Perle Labs generally distribute access or rewards to its community?",
+            opts: ["Through curated allowlists & 'Access' passes", "Random lottery emails", "First come first serve only", "Paying fiat currency"],
+            a: 0
+        },
+        {
+            q: "Why is decentralized AI training considered superior to centralized?",
+            opts: ["Censorship resistance & democratization", "It is slower", "It costs more", "It requires less electricity"],
+            a: 0
+        },
+        {
+            q: "Where can you track the roadmap and technical documentation for Perle?",
+            opts: ["Gitbook", "Pinterest", "TikTok", "Local Library"],
+            a: 0
+        },
+        {
+            q: "What visual object is most associated with the Perle brand identity?",
+            opts: ["A Pearl / Sphere", "A Square Box", "A Triangle", "A Pixelated Dog"],
+            a: 0
+        },
+        {
+            q: "Perle's platform allows users to participate in the 'Ground Floor' of new protocols. This is known as:",
+            opts: ["Launchpad / Incubation", "Market Dumping", "Yield Farming", "Spot Trading"],
+            a: 0
+        },
+        {
+            q: "When training AI models on decentralized networks, what verifies the work?",
+            opts: ["Proof of Compute / Consensus", "The CEO checking manually", "Trust me bro", "Google Captcha"],
+            a: 0
+        },
+        {
+            q: "Perle operates primarily within which ecosystem context?",
+            opts: ["Web3 / EVM Compatible", "Web2 closed source", "Private Intranet", "Flash Player"],
+            a: 0
+        }
+    ];
+
+    /* --- 3. GAME LOGIC --- */
+    let params = { idx: 0, score: 0, locked: false };
+    
+    const ui = {
+        intro: document.getElementById('intro-layer'),
+        main: document.getElementById('ui-layer'),
+        qText: document.getElementById('q-text'),
+        options: document.getElementById('opt-container'),
+        counter: document.getElementById('q-counter'),
+        bar: document.getElementById('p-bar'),
+        quizArea: document.getElementById('quiz-content'),
+        resArea: document.getElementById('results-content'),
+        scoreVal: document.getElementById('score-val'),
+        rankText: document.getElementById('rank-text')
+    };
+
+    function startSystem() {
+        ui.intro.style.opacity = '0';
+        setTimeout(() => {
+            ui.intro.style.display = 'none';
+            ui.main.style.opacity = '1';
+            ui.main.style.transform = 'translateY(0)';
+            loadLevel();
+        }, 1000);
+    }
+
+    function loadLevel() {
+        if(params.idx >= perleData.length) return endSystem();
+
+        ui.bar.style.width = `${(params.idx / perleData.length) * 100}%`;
+        ui.counter.innerText = `NODE: 0${params.idx + 1} / ${perleData.length}`;
+        
+        const data = perleData[params.idx];
+        
+        // Fade text effect
+        ui.qText.style.opacity = 0;
+        setTimeout(() => {
+            ui.qText.innerText = data.q;
+            ui.qText.style.opacity = 1;
+        }, 200);
+
+        ui.options.innerHTML = '';
+        
+        // Randomize options logic
+        let map = data.opts.map((val, i) => ({ val, i }));
+        map.sort(() => Math.random() - 0.5);
+
+        map.forEach((opt, index) => {
+            const card = document.createElement('div');
+            card.className = 'option-card';
+            card.innerHTML = `<span>${opt.val}</span> <span style="opacity:0.3">0${index+1}</span>`;
+            card.style.animation = `fadeIn 0.5s ease ${index * 0.1}s forwards`;
+            card.style.opacity = '0'; 
+            
+            card.onclick = () => selectOpt(opt.i, data.a, card);
+            ui.options.appendChild(card);
+        });
+        
+        params.locked = false;
+    }
+
+    function selectOpt(selected, correct, card) {
+        if(params.locked) return;
+        params.locked = true;
+
+        const all = document.querySelectorAll('.option-card');
+        
+        if(selected === correct) {
+            card.classList.add('correct');
+            params.score++;
+        } else {
+            card.classList.add('wrong');
+            // Find correct one
+            all.forEach(c => {
+                 if(c.innerHTML.includes(perleData[params.idx].opts[correct])) {
+                     c.classList.add('correct');
+                 }
+            });
+        }
+
+        setTimeout(() => {
+            params.idx++;
+            loadLevel();
+        }, 1500);
+    }
+
+    function endSystem() {
+        ui.bar.style.width = '100%';
+        ui.quizArea.style.display = 'none';
+        ui.resArea.style.display = 'flex';
+        ui.counter.innerText = "SYSTEM HALTED";
+
+        const percent = Math.round((params.score / perleData.length) * 100);
+        ui.scoreVal.innerText = `${percent}%`;
+
+        let rank = "GPU IDLE";
+        if(percent > 40) rank = "NODE OPERATOR";
+        if(percent > 70) rank = "MODEL TRAINER";
+        if(percent === 100) rank = "AGI ARCHITECT";
+
+        ui.rankText.innerText = `RANK: ${rank}`;
+    }
+
+    function restart() {
+        params.idx = 0;
+        params.score = 0;
+        ui.resArea.style.display = 'none';
+        ui.quizArea.style.display = 'block';
+        loadLevel();
+    }
+
+    function shareResult() {
+        const text = `I achieved a ${ui.rankText.innerText} rank on the @PerleLabs Neural Interface. \n\nVerify your knowledge here:`;
+        window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=https://perle.xyz`, '_blank');
+    }
+
+    function openDocs() {
+        window.open('https://perle.gitbook.io/perle-docs', '_blank');
+    }
+
+</script>
+</body>
+</html>
